@@ -212,20 +212,6 @@ const AvatarUpload: React.FC<AvatarUploadProps> = ({
             </div>
           )}
         </div>
-
-        {/* Delete button */}
-        {currentAvatarUrl && !uploading && (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              handleDelete();
-            }}
-            className="absolute -top-1 -right-1 bg-red-500 text-white rounded-full p-1.5 shadow-lg hover:bg-red-600 transition-colors border-2 border-white"
-            title="Remove avatar"
-          >
-            <X className="w-3 h-3" />
-          </button>
-        )}
       </div>
 
       {/* Upload button and instructions */}

@@ -5,6 +5,7 @@ import os
 import uuid
 from datetime import datetime
 from PIL import Image
+import base64
 import io
 
 from ...core.auth import authenticate_request
@@ -25,6 +26,73 @@ router = APIRouter(prefix="/profile", tags=["profile"])
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp', 'gif'}
 MAX_FILE_SIZE = 5 * 1024 * 1024  # 5MB
 AVATAR_SIZE = (300, 300)  # Max avatar dimensions
+
+# Per-user in-memory fallback store for Challenge Mode (when Supabase user_profiles tables are unavailable)
+_fallback_profiles: Dict[str, Dict[str, Any]] = {}
+_fallback_preferences: Dict[str, Dict[str, Any]] = {}
+_fallback_notifications: Dict[str, Dict[str, Dict[str, Any]]] = {}
+DEFAULT_NOTIFICATION_CATEGORIES = ["reservations", "properties", "system"]
+
+
+def _get_or_create_fallback_profile(user: AuthenticatedUser) -> Dict[str, Any]:
+    if user.id not in _fallback_profiles:
+        now_iso = datetime.utcnow().isoformat()
+        _fallback_profiles[user.id] = {
+            'id': f'synthetic-{user.id}',
+            'user_id': user.id,
+            'display_name': (user.email.split('@')[0] if user.email else 'User'),
+            'bio': None,
+            'phone': None,
+            'department': None,
+            'job_title': None,
+            'location': None,
+            'timezone': 'UTC',
+            'language': 'en',
+            'theme': 'light',
+            'avatar_url': None,
+            'created_at': now_iso,
+            'updated_at': now_iso,
+        }
+    return _fallback_profiles[user.id]
+
+
+def _get_or_create_fallback_preferences(user: AuthenticatedUser) -> Dict[str, Any]:
+    if user.id not in _fallback_preferences:
+        now_iso = datetime.utcnow().isoformat()
+        _fallback_preferences[user.id] = {
+            'id': f'synthetic-{user.id}',
+            'user_id': user.id,
+            'notification_email': True,
+            'notification_push': True,
+            'notification_desktop': True,
+            'notification_sound': True,
+            'auto_refresh': True,
+            'compact_view': False,
+            'sidebar_collapsed': False,
+            'created_at': now_iso,
+            'updated_at': now_iso,
+        }
+    return _fallback_preferences[user.id]
+
+
+def _get_or_create_fallback_notifications(user: AuthenticatedUser) -> Dict[str, Dict[str, Any]]:
+    if user.id not in _fallback_notifications:
+        now_iso = datetime.utcnow().isoformat()
+        _fallback_notifications[user.id] = {
+            cat: {
+                'id': f'synthetic-{user.id}-{cat}',
+                'user_id': user.id,
+                'category': cat,
+                'email_enabled': True,
+                'push_enabled': True,
+                'desktop_enabled': True,
+                'sound_enabled': True,
+                'created_at': now_iso,
+                'updated_at': now_iso,
+            }
+            for cat in DEFAULT_NOTIFICATION_CATEGORIES
+        }
+    return _fallback_notifications[user.id]
 
 def allowed_file(filename: str) -> bool:
     """Check if the file extension is allowed"""
@@ -66,39 +134,9 @@ async def get_profile(
     try:
         logger.info(f"User {user.email} is fetching their profile.")
         
-        # Create default profile data in case tables don't exist or profile is missing
-        now_iso = datetime.utcnow().isoformat()
-        # Build safe defaults matching the response models when DB rows are missing
-        default_profile = {
-            'id': f'synthetic-{user.id}',
-            'user_id': user.id,
-            'display_name': (user.email.split('@')[0] if user.email else 'User'),
-            'bio': None,
-            'phone': None,
-            'department': None,
-            'job_title': None,
-            'location': None,
-            'timezone': 'UTC',
-            'language': 'en',
-            'theme': 'light',
-            'avatar_url': None,
-            'created_at': now_iso,
-            'updated_at': now_iso,
-        }
-        
-        default_preferences = {
-            'id': f'synthetic-{user.id}',
-            'user_id': user.id,
-            'notification_email': True,
-            'notification_push': True,
-            'notification_desktop': True,
-            'notification_sound': True,
-            'auto_refresh': True,
-            'compact_view': False,
-            'sidebar_collapsed': False,
-            'created_at': now_iso,
-            'updated_at': now_iso,
-        }
+        default_profile = _get_or_create_fallback_profile(user)
+        default_preferences = _get_or_create_fallback_preferences(user)
+        default_notifications = _get_or_create_fallback_notifications(user)
         
         profile = None
         preferences = None
@@ -112,11 +150,11 @@ async def get_profile(
                 profile_data = profile_response.data[0]
                 profile = UserProfile(**profile_data)
             else:
-                logger.info(f"No profile found for user {user.id}, using default profile")
+                logger.info(f"No profile found for user {user.id}, using fallback profile")
                 profile = UserProfile(**default_profile)
         except Exception as profile_error:
             logger.warning(f"Error accessing user_profiles table for user {user.id}: {profile_error}")
-            logger.info(f"Using default profile for user {user.id}")
+            logger.info(f"Using fallback profile for user {user.id}")
             profile = UserProfile(**default_profile)
         
         # Try to get user preferences
@@ -126,21 +164,24 @@ async def get_profile(
                 preferences_data = preferences_response.data[0]
                 preferences = UserPreferences(**preferences_data)
             else:
-                logger.info(f"No preferences found for user {user.id}, using default preferences")
+                logger.info(f"No preferences found for user {user.id}, using fallback preferences")
                 preferences = UserPreferences(**default_preferences)
         except Exception as preferences_error:
             logger.warning(f"Error accessing user_preferences table for user {user.id}: {preferences_error}")
-            logger.info(f"Using default preferences for user {user.id}")
+            logger.info(f"Using fallback preferences for user {user.id}")
             preferences = UserPreferences(**default_preferences)
         
         # Try to get notification preferences
         try:
             notification_prefs_response = supabase.table('notification_preferences').select('*').eq('user_id', user.id).execute()
-            notification_preferences = [NotificationPreference(**pref) for pref in notification_prefs_response.data]
+            if notification_prefs_response.data:
+                notification_preferences = [NotificationPreference(**pref) for pref in notification_prefs_response.data]
+            else:
+                notification_preferences = [NotificationPreference(**pref) for pref in default_notifications.values()]
         except Exception as notif_error:
             logger.warning(f"Error accessing notification_preferences table for user {user.id}: {notif_error}")
-            logger.info(f"Using empty notification preferences for user {user.id}")
-            notification_preferences = []
+            logger.info(f"Using fallback notification preferences for user {user.id}")
+            notification_preferences = [NotificationPreference(**pref) for pref in default_notifications.values()]
         
         # Try to get unread notification count
         try:
@@ -192,18 +233,21 @@ async def update_profile(
                 detail="No valid fields to update"
             )
         
-        # Update profile
-        response = supabase.table('user_profiles').update(update_data).eq('user_id', user.id).execute()
+        # Update profile in DB if available, otherwise update per-user fallback store
+        try:
+            response = supabase.table('user_profiles').update(update_data).eq('user_id', user.id).execute()
+            if response.data:
+                updated_profile = UserProfile(**response.data[0])
+                logger.info(f"Successfully updated profile for user {user.id}")
+                return updated_profile
+        except Exception as db_err:
+            logger.warning(f"DB update unavailable for user_profiles ({user.id}), using fallback store: {db_err}")
         
-        if not response.data:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Profile not found"
-            )
-        
-        updated_profile = UserProfile(**response.data[0])
-        logger.info(f"Successfully updated profile for user {user.id}")
-        
+        fallback = _get_or_create_fallback_profile(user)
+        fallback.update(update_data)
+        fallback['updated_at'] = datetime.utcnow().isoformat()
+        updated_profile = UserProfile(**fallback)
+        logger.info(f"Successfully updated fallback profile for user {user.id}")
         return updated_profile
         
     except HTTPException:
@@ -233,18 +277,21 @@ async def update_preferences(
                 detail="No valid fields to update"
             )
         
-        # Update preferences
-        response = supabase.table('user_preferences').update(update_data).eq('user_id', user.id).execute()
+        # Update preferences in DB if available, otherwise update per-user fallback store
+        try:
+            response = supabase.table('user_preferences').update(update_data).eq('user_id', user.id).execute()
+            if response.data:
+                updated_preferences = UserPreferences(**response.data[0])
+                logger.info(f"Successfully updated preferences for user {user.id}")
+                return updated_preferences
+        except Exception as db_err:
+            logger.warning(f"DB update unavailable for user_preferences ({user.id}), using fallback store: {db_err}")
         
-        if not response.data:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Preferences not found"
-            )
-        
-        updated_preferences = UserPreferences(**response.data[0])
-        logger.info(f"Successfully updated preferences for user {user.id}")
-        
+        fallback = _get_or_create_fallback_preferences(user)
+        fallback.update(update_data)
+        fallback['updated_at'] = datetime.utcnow().isoformat()
+        updated_preferences = UserPreferences(**fallback)
+        logger.info(f"Successfully updated fallback preferences for user {user.id}")
         return updated_preferences
         
     except HTTPException:
@@ -275,27 +322,41 @@ async def update_notification_preference(
                 detail="No valid fields to update"
             )
         
-        # Update or create notification preference
-        response = supabase.table('notification_preferences').update(update_data).eq('user_id', user.id).eq('category', category).execute()
+        # Update or create notification preference in DB if available, otherwise use per-user fallback store
+        try:
+            response = supabase.table('notification_preferences').update(update_data).eq('user_id', user.id).eq('category', category).execute()
+            if not response.data:
+                create_data = {
+                    'user_id': user.id,
+                    'category': category,
+                    **update_data
+                }
+                response = supabase.table('notification_preferences').insert(create_data).execute()
+            if response.data:
+                updated_preference = NotificationPreference(**response.data[0])
+                logger.info(f"Successfully updated notification preferences for user {user.id}, category {category}")
+                return updated_preference
+        except Exception as db_err:
+            logger.warning(f"DB update unavailable for notification_preferences ({user.id}), using fallback store: {db_err}")
         
-        if not response.data:
-            # Create if doesn't exist
-            create_data = {
+        user_notifs = _get_or_create_fallback_notifications(user)
+        now_iso = datetime.utcnow().isoformat()
+        if category not in user_notifs:
+            user_notifs[category] = {
+                'id': f'synthetic-{user.id}-{category}',
                 'user_id': user.id,
                 'category': category,
-                **update_data
+                'email_enabled': True,
+                'push_enabled': True,
+                'desktop_enabled': True,
+                'sound_enabled': True,
+                'created_at': now_iso,
+                'updated_at': now_iso,
             }
-            response = supabase.table('notification_preferences').insert(create_data).execute()
-        
-        if not response.data:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to update notification preferences"
-            )
-        
-        updated_preference = NotificationPreference(**response.data[0])
-        logger.info(f"Successfully updated notification preferences for user {user.id}, category {category}")
-        
+        user_notifs[category].update({k: v for k, v in update_data.items() if v is not None})
+        user_notifs[category]['updated_at'] = now_iso
+        updated_preference = NotificationPreference(**user_notifs[category])
+        logger.info(f"Successfully updated fallback notification preferences for user {user.id}, category {category}")
         return updated_preference
         
     except HTTPException:
@@ -355,38 +416,42 @@ async def upload_avatar(
         except Exception as delete_error:
             logger.warning(f"Could not delete existing avatar: {delete_error}")
         
-        # Upload new avatar
-        upload_response = supabase.storage.from_('profile-pictures').upload(
-            unique_filename,
-            resized_image,
-            file_options={'content-type': 'image/jpeg'}
-        )
-        
-        if upload_response.status_code != 200:
-            logger.error(f"Upload failed: {upload_response}")
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to upload avatar"
+        # Upload new avatar (fall back to inline data URL when Supabase storage is unavailable)
+        public_url = None
+        if hasattr(getattr(supabase, 'storage', None), 'from_'):
+            upload_response = supabase.storage.from_('profile-pictures').upload(
+                unique_filename,
+                resized_image,
+                file_options={'content-type': 'image/jpeg'}
             )
-        
-        # Get public URL
-        public_url = supabase.storage.from_('profile-pictures').get_public_url(unique_filename)
-        
-        # Update user profile with new avatar URL
-        profile_update = supabase.table('user_profiles').update({
-            'avatar_url': public_url
-        }).eq('user_id', user.id).execute()
-        
-        if not profile_update.data:
-            # Clean up uploaded file if profile update fails
-            try:
-                supabase.storage.from_('profile-pictures').remove([unique_filename])
-            except:
-                pass
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to update profile with new avatar"
-            )
+            
+            if upload_response.status_code != 200:
+                logger.error(f"Upload failed: {upload_response}")
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Failed to upload avatar"
+                )
+            
+            public_url = supabase.storage.from_('profile-pictures').get_public_url(unique_filename)
+            profile_update = supabase.table('user_profiles').update({
+                'avatar_url': public_url
+            }).eq('user_id', user.id).execute()
+            
+            if not profile_update.data:
+                try:
+                    supabase.storage.from_('profile-pictures').remove([unique_filename])
+                except:
+                    pass
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Failed to update profile with new avatar"
+                )
+        else:
+            encoded = base64.b64encode(resized_image).decode('ascii')
+            public_url = f"data:image/jpeg;base64,{encoded}"
+            fallback = _get_or_create_fallback_profile(user)
+            fallback['avatar_url'] = public_url
+            fallback['updated_at'] = datetime.utcnow().isoformat()
         
         logger.info(f"Successfully uploaded avatar for user {user.id}")
         
@@ -416,10 +481,15 @@ async def delete_avatar(
         profile_response = supabase.table('user_profiles').select('avatar_url').eq('user_id', user.id).execute()
         
         if not profile_response.data or not profile_response.data[0].get('avatar_url'):
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="No avatar found"
-            )
+            fallback = _get_or_create_fallback_profile(user)
+            if not fallback.get('avatar_url'):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="No avatar found"
+                )
+            fallback['avatar_url'] = None
+            fallback['updated_at'] = datetime.utcnow().isoformat()
+            return {"message": "Avatar deleted successfully"}
         
         # Delete files from storage
         try:

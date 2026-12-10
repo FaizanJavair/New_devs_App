@@ -157,13 +157,16 @@ class LocalAuthClient {
 
         if (response.ok) {
           return { data: { session: this.session } };
-        } else {
-          // Session invalid, clear it
+        } else if (response.status === 401) {
+          // Token rejected by backend, clear session
           this.saveSession(null);
+        } else {
+          // Transient server error - keep existing local session
+          return { data: { session: this.session } };
         }
       } catch (error) {
-        console.warn('[LocalAuth] Session validation failed:', error);
-        this.saveSession(null);
+        console.warn('[LocalAuth] Session validation failed (network error, keeping local session):', error);
+        return { data: { session: this.session } };
       }
     }
 

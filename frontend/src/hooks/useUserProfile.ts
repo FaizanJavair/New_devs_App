@@ -72,9 +72,9 @@ export function useUserProfile() {
 
   // Subscribe to profile changes
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id || typeof (supabase as any).channel !== 'function') return;
 
-    const subscription = supabase
+    const subscription = (supabase as any)
       .channel('user_profile_changes')
       .on(
         'postgres_changes',

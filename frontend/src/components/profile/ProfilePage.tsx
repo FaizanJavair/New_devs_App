@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Save, User, Settings, Bell, Palette, RefreshCw, Eye, Layout,
   MapPin, Briefcase, Phone, Mail, Clock, Languages, Monitor, AlertCircle,
-  X, Camera, Edit3, Shield, Smartphone, Volume
+  X, Camera, Edit3, Shield, Smartphone, Volume, ChevronDown
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { profileService } from '../../services/profileService';
@@ -443,7 +443,7 @@ const ProfilePage: React.FC = () => {
                         <select
                           value={profileForm.timezone || 'UTC'}
                           onChange={(e) => setProfileForm(prev => ({ ...prev, timezone: e.target.value }))}
-                          className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all duration-200"
+                          className="w-full pl-10 pr-10 py-3 bg-white border border-gray-300 rounded-lg appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all duration-200"
                         >
                           <option value="UTC">UTC</option>
                           <option value="Europe/London">London (GMT)</option>
@@ -451,6 +451,7 @@ const ProfilePage: React.FC = () => {
                           <option value="Africa/Algiers">Algiers (CET)</option>
                           <option value="Europe/Lisbon">Lisbon (WET)</option>
                         </select>
+                        <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                       </div>
                     </div>
                   </div>
@@ -485,7 +486,7 @@ const ProfilePage: React.FC = () => {
                         <select
                           value={profileForm.language || 'en'}
                           onChange={(e) => setProfileForm(prev => ({ ...prev, language: e.target.value }))}
-                          className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all duration-200"
+                          className="w-full pl-10 pr-10 py-3 bg-white border border-gray-300 rounded-lg appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all duration-200"
                         >
                           <option value="en">English</option>
                           <option value="fr">Français</option>
@@ -493,6 +494,7 @@ const ProfilePage: React.FC = () => {
                           <option value="es">Español</option>
                           <option value="pt">Português</option>
                         </select>
+                        <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                       </div>
                     </div>
 
@@ -505,38 +507,39 @@ const ProfilePage: React.FC = () => {
                         <select
                           value={profileForm.theme || 'light'}
                           onChange={(e) => setProfileForm(prev => ({ ...prev, theme: e.target.value }))}
-                          className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all duration-200"
+                          className="w-full pl-10 pr-10 py-3 bg-white border border-gray-300 rounded-lg appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all duration-200"
                         >
                           <option value="light">Light</option>
                           <option value="dark">Dark</option>
                           <option value="auto">Auto</option>
                         </select>
+                        <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                       </div>
                     </div>
                   </div>
                 </div>
 
                 {/* Actions */}
-                <div className="flex items-center justify-between pt-6 border-t border-gray-200">
+                <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 pt-6 border-t border-gray-200">
                   <button
                     onClick={handleReset}
                     disabled={!hasChanges || saving}
-                    className="px-4 py-2 text-gray-600 hover:text-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2 text-sm font-medium"
+                    className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 text-gray-600 hover:text-gray-800 border border-gray-200 sm:border-transparent rounded-lg hover:bg-gray-50 sm:hover:bg-transparent disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2 text-sm font-medium whitespace-nowrap"
                   >
-                    <RefreshCw className="h-4 w-4" />
+                    <RefreshCw className="h-4 w-4 shrink-0" />
                     Reset Changes
                   </button>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
                     {hasChanges && (
-                      <span className="text-xs text-amber-600 bg-amber-50 px-2 py-1 rounded font-medium">
+                      <span className="text-xs text-amber-700 bg-amber-50 border border-amber-200/70 px-3 py-1.5 sm:py-1 rounded-full sm:rounded font-medium text-center whitespace-nowrap">
                         Unsaved changes
                       </span>
                     )}
                     <button
                       onClick={handleProfileSave}
                       disabled={!hasChanges || saving}
-                      className="px-6 py-2.5 bg-primary text-white rounded-lg hover:bg-primary-dark focus:ring-2 focus:ring-primary/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 font-medium text-sm shadow-sm"
+                      className="w-full sm:w-auto justify-center px-6 py-2.5 bg-primary text-white rounded-lg hover:bg-primary-dark focus:ring-2 focus:ring-primary/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 font-medium text-sm shadow-sm whitespace-nowrap"
                     >
                       {saving ? (
                         <>
@@ -545,7 +548,7 @@ const ProfilePage: React.FC = () => {
                         </>
                       ) : (
                         <>
-                          <Save className="h-4 w-4" />
+                          <Save className="h-4 w-4 shrink-0" />
                           Save Changes
                         </>
                       )}
@@ -634,7 +637,7 @@ const ProfilePage: React.FC = () => {
                   <button
                     onClick={handlePreferencesSave}
                     disabled={!hasChanges || saving}
-                    className="px-6 py-2.5 bg-primary text-white rounded-lg hover:bg-primary-dark focus:ring-2 focus:ring-primary/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 font-medium text-sm shadow-sm"
+                    className="w-full sm:w-auto justify-center px-6 py-2.5 bg-primary text-white rounded-lg hover:bg-primary-dark focus:ring-2 focus:ring-primary/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center gap-2 font-medium text-sm shadow-sm whitespace-nowrap"
                   >
                     {saving ? (
                       <>

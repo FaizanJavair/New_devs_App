@@ -17,13 +17,26 @@ interface RevenueSummaryProps {
 export const RevenueSummary: React.FC<RevenueSummaryProps> = ({ propertyId = 'prop-001', debugTenant, showRaw }) => {
     const [data, setData] = useState<RevenueData | null>(null);
     const [loading, setLoading] = useState(true);
+    const [showUpdating, setShowUpdating] = useState(false);
     const [error, setError] = useState('');
 
     const activeTenant = debugTenant || 'candidate';
 
     useEffect(() => {
+        let cancelled = false;
+        let updatingTimer: number | undefined;
+
         const fetchRevenue = async () => {
             setLoading(true);
+            setError('');
+            // Only show updating state if the request takes longer than 150ms
+            // to avoid single-frame flashes on fast responses
+            updatingTimer = window.setTimeout(() => {
+                if (!cancelled) {
+                    setShowUpdating(true);
+                }
+            }, 150);
+
             try {
                 // Use SecureAPI to handle authentication automatically
                 // We pass the simulatedTenant option which SecureAPI will attach as a header
@@ -31,34 +44,51 @@ export const RevenueSummary: React.FC<RevenueSummaryProps> = ({ propertyId = 'pr
                     simulatedTenant: activeTenant,
                     timestamp: Date.now()
                 });
-                setData(response);
+                if (!cancelled) {
+                    setData(response);
+                }
             } catch (err) {
-                setError('Failed to load revenue data');
-                console.error(err);
+                if (!cancelled) {
+                    setError('Failed to load revenue data');
+                    console.error(err);
+                }
             } finally {
-                setLoading(false);
+                if (updatingTimer !== undefined) {
+                    window.clearTimeout(updatingTimer);
+                }
+                if (!cancelled) {
+                    setLoading(false);
+                    setShowUpdating(false);
+                }
             }
         };
 
         fetchRevenue();
+
+        return () => {
+            cancelled = true;
+            if (updatingTimer !== undefined) {
+                window.clearTimeout(updatingTimer);
+            }
+        };
     }, [propertyId, activeTenant]);
 
-    if (loading) {
+    if (loading && !data) {
         return (
-            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200 min-h-[212px]">
                 <div className="animate-pulse space-y-4">
                     <div className="h-4 bg-gray-100 rounded w-1/4"></div>
-                    <div className="h-8 bg-gray-100 rounded w-1/2"></div>
-                    <div className="flex gap-4 pt-4">
-                        <div className="h-12 bg-gray-100 rounded flex-1"></div>
-                        <div className="h-12 bg-gray-100 rounded flex-1"></div>
+                    <div className="h-9 bg-gray-100 rounded w-1/2"></div>
+                    <div className="grid grid-cols-2 gap-4 pt-6 border-t border-gray-100">
+                        <div className="h-10 bg-gray-100 rounded"></div>
+                        <div className="h-10 bg-gray-100 rounded"></div>
                     </div>
                 </div>
             </div>
         );
     }
 
-    if (error) return <div className="p-4 text-red-500 bg-red-50 rounded-lg">{error}</div>;
+    if (error && !data) return <div className="p-4 text-red-500 bg-red-50 rounded-lg">{error}</div>;
     if (!data) return null;
 
     const displayTotal = Math.round(data.total_revenue * 100) / 100;
@@ -72,12 +102,23 @@ export const RevenueSummary: React.FC<RevenueSummaryProps> = ({ propertyId = 'pr
                 </div>
             )}
 
-            <div className="p-6">
+            <div className={`p-6 transition-opacity duration-200 ${showUpdating ? 'opacity-60' : 'opacity-100'}`}>
+                {error && (
+                    <div className="mb-4 p-3 text-xs text-red-600 bg-red-50 rounded-lg">{error}</div>
+                )}
                 <div className="flex items-center justify-between mb-6">
                     <div>
-                        <h2 className="text-sm font-medium text-gray-500 uppercase tracking-wide">Total Revenue</h2>
+                        <div className="flex items-center gap-2 min-h-[20px]">
+                            <h2 className="text-sm font-medium text-gray-500 uppercase tracking-wide">Total Revenue</h2>
+                            {showUpdating && (
+                                <span className="inline-flex items-center gap-1.5 text-xs text-gray-400">
+                                    <span className="h-3 w-3 rounded-full border-2 border-gray-300 border-t-blue-500 animate-spin" />
+                                    Updating...
+                                </span>
+                            )}
+                        </div>
                         <div className="flex items-baseline gap-2 mt-1">
-                            <span className="text-3xl font-bold text-gray-900 tracking-tight">
+                            <span className="text-3xl font-bold text-gray-900 tracking-tight tabular-nums">
                                 {data.currency} {displayTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </span>
                             {/* Fake trend indicator for premium feel */}
